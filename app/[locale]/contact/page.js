@@ -35,10 +35,10 @@ const contactMethods = [
       </svg>
     ),
     label: 'Email',
-    value: 'km.bridge.26@gmail.com',
+    value: 'mail@k-bridge.app',
     bg: 'bg-blue-600',
     text: 'text-white',
-    href: 'mailto:km.bridge.26@gmail.com',
+    href: 'mailto:mail@k-bridge.app',
   },
 ]
 

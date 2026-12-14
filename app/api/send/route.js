@@ -2,7 +2,7 @@ import { Resend } from 'resend'
 import { NextResponse } from 'next/server'
 
 const resend = new Resend(process.env.RESEND_API_KEY)
-const ADMIN_EMAIL = 'km.bridge.26@gmail.com'
+const ADMIN_EMAIL = 'mail@k-bridge.app'
 
 export async function POST(request) {
   try {
