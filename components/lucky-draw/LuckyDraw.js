@@ -1,12 +1,19 @@
 'use client'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { TEXT, fill } from './text'
-import { MAX_ENTRIES, parseEntries } from './draw'
+import { MAX_ENTRIES, importTable, parseEntries, sameEntry, toLine } from './draw'
 import { createShow } from './show'
 import { createSound } from './sound'
 
 const SAMPLE = ['Бат', 'Сараа', 'Тэмүүлэн', 'Номин', 'Ганаа', 'Өлзий', 'Үүрээ', 'Болд', 'Мишээл', 'Дөлгөөн', 'Энхжин', 'Хулан', 'Төгөлдөр', 'Анужин', 'Билгүүн']
 const sampleNames = () => Array.from({ length: 250 }, (_, i) => `${SAMPLE[i % SAMPLE.length]} ${i + 1}`).join('\n')
+
+// What the show prints for each entry in the chosen display mode.
+function toShow(e, i, mode) {
+  const id = `№${e.no ?? i + 1}`
+  if (mode === 'number' || !e.name) return { label: id, big: id, sub: '' }
+  return { label: mode === 'both' && e.no !== null ? `${e.no}. ${e.name}` : e.name, big: e.name, sub: id }
+}
 
 function startRecording(canvas, sound, onReady) {
   const type = ['video/mp4;codecs=avc1.640028,mp4a.40.2', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm'].find((m) => MediaRecorder.isTypeSupported(m))
@@ -32,17 +39,42 @@ export default function LuckyDraw({ locale, font }) {
   const show = useRef(null)
   const run = useRef({ list: [], sound: null, rec: null, timer: 0 })
   const [names, setNames] = useState('')
+  const [unpaid, setUnpaid] = useState([])
+  const [display, setDisplay] = useState('both') // both | name | number
+  const [range, setRange] = useState(['1', '250'])
   const [seconds, setSeconds] = useState(120)
   const [format, setFormat] = useState('fill') // fill | 32:9 | 9:16
   const [withSound, setWithSound] = useState(true)
   const [record, setRecord] = useState(false)
   const [phase, setPhase] = useState('setup') // setup | run | done
-  const [winner, setWinner] = useState('')
+  const [winner, setWinner] = useState(null)
   const [error, setError] = useState('')
   const [video, setVideo] = useState(null)
 
   const entries = useMemo(() => parseEntries(names), [names])
-  const repeated = entries.length - new Set(entries).size
+  const named = entries.filter((e) => e.name)
+  const repeated = named.length - new Set(named.map((e) => e.name)).size
+  const winnerText = winner && [winner.name, winner.no !== null && `№${winner.no}`].filter(Boolean).join(' ')
+
+  function changeNames(value) {
+    setError('')
+    if (!value.includes('\t')) {
+      if (!value.trim()) setUnpaid([])
+      return setNames(value)
+    }
+    const table = importTable(value)
+    setNames(table.paid.join('\n'))
+    setUnpaid(table.unpaid)
+  }
+
+  function fillNumbers() {
+    const [a, b] = range.map(Number)
+    if (!Number.isInteger(a) || !Number.isInteger(b) || a < 0 || b <= a) return setError(T.need)
+    if (b - a + 1 > MAX_ENTRIES) return setError(fill(T.tooMany, { n: MAX_ENTRIES }))
+    setError('')
+    setUnpaid([])
+    setNames(Array.from({ length: b - a + 1 }, (_, i) => `#${a + i}`).join('\n'))
+  }
 
   useEffect(() => {
     const box = canvas.current
@@ -100,10 +132,11 @@ export default function LuckyDraw({ locale, font }) {
     r.list = list
     r.sound = withSound ? createSound() : null
     setPhase('run')
-    const glyphs = list.join('') + JSON.stringify(T)
+    const items = list.map((e, i) => toShow(e, i, display))
+    const glyphs = items.map((e) => e.label + e.sub).join('') + JSON.stringify(T)
     await Promise.all([600, 700, 800].map((w) => document.fonts.load(`${w} 40px ${font}`, glyphs))).catch(() => {})
     if (record && window.MediaRecorder) r.rec = startRecording(canvas.current, r.sound, setVideo)
-    show.current.start(list, seconds, r.sound)
+    show.current.start(items, seconds, r.sound)
   }
 
   function backToSetup() {
@@ -113,8 +146,8 @@ export default function LuckyDraw({ locale, font }) {
   }
 
   function withoutWinner() {
-    const list = entries.filter((n) => n !== winner)
-    setNames(list.join('\n'))
+    const list = entries.filter((e) => !sameEntry(e, winner))
+    setNames(list.map(toLine).join('\n'))
     launch(list)
   }
 
@@ -146,14 +179,39 @@ export default function LuckyDraw({ locale, font }) {
               </div>
               <textarea
                 id="draw-names" rows={7} value={names} placeholder={T.placeholder} spellCheck={false}
-                onChange={(e) => { setNames(e.target.value); setError('') }}
+                onChange={(e) => changeNames(e.target.value)}
                 className={`block w-full resize-y rounded-2xl bg-[#0f0c36] p-4 leading-relaxed text-white placeholder:text-[#9690cc] ${focus}`}
               />
               <div className="mt-2 flex items-center justify-between gap-3 text-sm">
-                <button type="button" onClick={() => setNames(sampleNames())} className={`rounded py-1 text-[#ffd84d] underline underline-offset-4 ${focus}`}>{T.sample}</button>
+                <button type="button" onClick={() => changeNames(sampleNames())} className={`rounded py-1 text-[#ffd84d] underline underline-offset-4 ${focus}`}>{T.sample}</button>
                 {repeated > 0 && <span className="text-[#cfcaf5]">{fill(T.dup, { n: repeated })}</span>}
               </div>
+              {unpaid.length > 0 && (
+                <p role="status" className="mt-2 rounded-xl bg-white/10 px-4 py-3 text-sm">
+                  {fill(T.skipped, { n: unpaid.length })}{' '}
+                  <button type="button" onClick={() => { setNames([names, ...unpaid].filter(Boolean).join('\n')); setUnpaid([]) }} className={`rounded font-semibold text-[#ffd84d] underline underline-offset-4 ${focus}`}>{T.include}</button>
+                </p>
+              )}
+              <div className="mt-3 flex flex-wrap items-center gap-2">
+                {[T.from, T.to].map((name, i) => (
+                  <input
+                    key={name} type="number" min="0" inputMode="numeric" aria-label={name} value={range[i]}
+                    onChange={(e) => setRange(range.map((v, k) => (k === i ? e.target.value : v)))}
+                    className={`min-h-10 w-20 rounded-xl bg-[#0f0c36] px-3 tabular-nums text-white ${focus}`}
+                  />
+                ))}
+                <button type="button" onClick={fillNumbers} className={chip(false)}>{T.range}</button>
+              </div>
             </div>
+
+            <fieldset>
+              <legend className="mb-2 font-bold">{T.show}</legend>
+              <div className="flex flex-wrap gap-2">
+                {['both', 'name', 'number'].map((id) => (
+                  <button key={id} type="button" aria-pressed={display === id} onClick={() => setDisplay(id)} className={chip(display === id)}>{T[id]}</button>
+                ))}
+              </div>
+            </fieldset>
 
             <fieldset>
               <legend className="mb-2 font-bold">{T.duration}</legend>
@@ -195,7 +253,7 @@ export default function LuckyDraw({ locale, font }) {
 
       {phase === 'done' && (
         <div className="absolute inset-x-0 bottom-5 flex flex-wrap items-center justify-center gap-2 px-4">
-          <p role="status" className="sr-only">{T.winner}: {winner}</p>
+          <p role="status" className="sr-only">{T.winner}: {winnerText}</p>
           {video && <a href={video.url} download={`lucky-draw.${video.ext}`} className={`${primary} inline-flex items-center`}>{T.save}</a>}
           <button type="button" onClick={withoutWinner} className={secondary}>{T.without}</button>
           <button type="button" onClick={() => launch(entries)} className={secondary}>{T.again}</button>

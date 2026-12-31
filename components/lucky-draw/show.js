@@ -49,6 +49,7 @@ export function createShow(canvas, { text, font, onDone }) {
     }
   }
 
+  // entries: { label, big, sub } - in flight, on the winner screen, and below it
   function start(entries, duration, snd) {
     names = entries
     D = duration
@@ -56,7 +57,7 @@ export function createShow(canvas, { text, font, onDone }) {
     t = 0; S = 0; passed = 0; endT = 0
     sparks = []; ticker = null; hazard = null
     keep = survivors(entries.length)
-    birds = entries.map((n, i) => makeBird(i, n))
+    birds = entries.map((e, i) => ({ ...makeBird(i, e.label), big: e.big, sub: e.sub }))
     drawOrder(entries.length).forEach((idx, rank) => { birds[idx].rank = rank })
     for (const b of birds) {
       keep.forEach((k, s) => {
@@ -518,8 +519,8 @@ export function createShow(canvas, { text, font, onDone }) {
     c.globalAlpha = p
     label(text.winner, tx, y1, narrow ? 26 : wide ? 72 : 34, '#ffd84d', 800)
     c.save(); c.translate(tx, y2); c.scale(1.5 - 0.5 * p, 1.5 - 0.5 * p); c.translate(-tx, 0)
-    label(b.name, tx, 0, narrow ? 64 : wide ? 250 : 112, '#fff', 800, W * (wide ? 0.62 : 0.86)); c.restore()
-    label(fill(text.entry, { n: `${b.i + 1} / ${names.length}` }), tx, y3, narrow ? 17 : wide ? 44 : 22, '#e4defc', 600)
+    label(b.big, tx, 0, narrow ? 64 : wide ? 250 : 112, '#fff', 800, W * (wide ? 0.62 : 0.86)); c.restore()
+    if (b.sub) label(b.sub, tx, y3, narrow ? 17 : wide ? 44 : 22, '#e4defc', 600)
     c.globalAlpha = 1
   }
 

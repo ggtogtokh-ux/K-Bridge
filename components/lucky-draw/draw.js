@@ -1,17 +1,54 @@
 export const MAX_ENTRIES = 1000
 
-// "Bat*3" gives Bat three entries.
+// One entry per line. "Bat*3" gives Bat three entries, "#23 Bat" keeps
+// registration number 23, and "#23" on its own is a number-only entry.
 export function parseEntries(text) {
   const out = []
-  for (const raw of text.split(/[\n,;\t]+/)) {
+  for (const raw of text.split(/[\n,;]+/)) {
     const line = raw.trim()
     if (!line) continue
     const m = line.match(/^(.+?)\s*[*×]\s*(\d{1,4})$/)
-    const name = m ? m[1] : line
     const times = m ? Number(m[2]) : 1
-    for (let i = 0; i < times && out.length <= MAX_ENTRIES; i++) out.push(name)
+    const id = (m ? m[1] : line).match(/^#(\d+)\s*(.*)$/)
+    const entry = id ? { no: Number(id[1]), name: id[2] } : { no: null, name: m ? m[1] : line }
+    for (let i = 0; i < times && out.length <= MAX_ENTRIES; i++) out.push(entry)
   }
   return out
+}
+
+export const toLine = (e) => (e.no === null ? e.name : `#${e.no} ${e.name}`.trim())
+export const sameEntry = (a, b) => a.no === b.no && a.name === b.name
+
+const PAID = 'Төлсөн'
+const UNPAID = /^(шилжүүлсэн гэсэн|төлбөр хүлээ|төлөөгүй|цуцал|буцаа)/i
+
+// Turns rows copied from the registration table into "#number name" lines.
+// Phone numbers and every other column are dropped, so they never reach the
+// screen. Rows that are not marked paid come back separately.
+export function importTable(text) {
+  const paid = []
+  const unpaid = []
+  let nameCol = -1
+  let statusCol = -1
+  for (const row of text.split(/\r?\n/)) {
+    if (!row.includes('\t')) {
+      if (row.trim()) paid.push(row.trim())
+      continue
+    }
+    const cells = row.split('\t').map((c) => c.trim())
+    if (cells.includes('Нэр')) {
+      nameCol = cells.indexOf('Нэр')
+      statusCol = cells.indexOf('Төлөв')
+      continue
+    }
+    const no = /^\d{1,5}$/.test(cells[0]) ? cells[0] : null
+    const found = nameCol >= 0 ? cells[nameCol] : cells.slice(no ? 1 : 0).find((c) => c && !/^[\d\s+-]+$/.test(c))
+    const name = (found ?? '').replace(/[,;*×#]+/g, ' ').trim()
+    if (!name && !no) continue
+    const isPaid = statusCol >= 0 ? cells[statusCol] === PAID : cells.includes(PAID) || !cells.some((c) => UNPAID.test(c))
+    ;(isPaid ? paid : unpaid).push(no ? `#${no} ${name}`.trim() : name)
+  }
+  return { paid, unpaid }
 }
 
 function randomBelow(n) {
