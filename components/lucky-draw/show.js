@@ -526,9 +526,15 @@ export function createShow(canvas, { text, font, onDone }) {
 
   function frame(now) {
     raf = requestAnimationFrame(frame)
-    const dt = Math.min(0.05, (now - last) / 1000 || 0)
+    // Keep to real time on slow machines: catch up in small steps. Anything
+    // over a second means the tab was hidden, so the show pauses instead.
+    let behind = Math.max(0, now - last) / 1000
+    if (behind > 1.5) behind = 0.05
     last = now
-    update(dt)
+    while (behind > 0) {
+      update(Math.min(0.05, behind))
+      behind -= 0.05
+    }
     c.setTransform(scale, 0, 0, scale, 0, 0)
     scenery(); flock(); overlays()
   }
